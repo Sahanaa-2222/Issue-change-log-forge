@@ -1,19 +1,65 @@
-import React, { useEffect, useState, useMemo } from "react";
 import { invoke } from "@forge/bridge";
+import React, { useEffect, useState, useMemo, useRef } from "react";
 import DynamicTable from "@atlaskit/dynamic-table";
 import Button from "@atlaskit/button";
 import TextField from "@atlaskit/textfield";
-import Select from "@atlaskit/select";
 import Spinner from "@atlaskit/spinner";
-import Lozenge from "@atlaskit/lozenge";
 import Banner from "@atlaskit/banner";
 import Pagination from "@atlaskit/pagination";
+import Avatar from "@atlaskit/avatar";
+import Tabs, { Tab, TabList, TabPanel } from "@atlaskit/tabs";
 import { DatePicker } from "@atlaskit/datetime-picker";
-import "@atlaskit/css-reset";
+import Select, { components } from "@atlaskit/select";
+import { Checkbox } from "@atlaskit/checkbox";
 
-const currentDev = "devSahanaa";
+import "@atlaskit/css-reset";
+import Dashboard from "./Dashboard";
+
+
+const blue = "#0747A6";
+const blueHighlight = "#E5F2FF";
+const border = "#D6E7F7";
+
+const tableStyle = {
+  background: "white",
+  borderRadius: 6,
+  border: `1px solid ${border}`,
+  boxShadow: "0 2px 8px 0 rgba(7,71,166,0.10)",
+};
+const Option = (props) => (
+  <components.Option {...props}>
+    <Checkbox
+      isChecked={props.isSelected}
+      label={props.label}
+      onChange={() => null} // Controlled by Select internally
+    />
+  </components.Option>
+);
 
 const useUserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+function capWords(str) {
+  return (str || "").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+const ExpandableText = ({ children, maxLength = 140 }) => {
+  const [expanded, setExpanded] = useState(false);
+  if (!children) return "-";
+  if (children.length <= maxLength) return <span>{children}</span>;
+  return (
+    <span>
+      {expanded ? children : children.slice(0, maxLength) + "..."}
+      <Button
+        appearance="link"
+        spacing="none"
+        style={{ color: blue, fontWeight: 600, minWidth: "unset", marginLeft: 4, padding: 0 }}
+        onClick={() => setExpanded((e) => !e)}
+      >
+        {expanded ? "Show less" : "Show more"}
+      </Button>
+    </span>
+  );
+};
 
 const formatDate = (dateString, timeZone) => {
   if (!dateString) return "-";
@@ -31,24 +77,18 @@ const getRelativeTime = (date) => {
   if (!date) return "";
   const targetDate = new Date(date);
   if (isNaN(targetDate.getTime())) return "";
-
   const now = new Date();
   const diffInMs = now - targetDate;
-  const absDiff = Math.abs(diffInMs);
-
-  const seconds = Math.floor(absDiff / 1000);
+  const seconds = Math.floor(diffInMs / 1000);
   const minutes = Math.floor(seconds / 60);
   const hours = Math.floor(minutes / 60);
   const days = Math.floor(hours / 24);
-  const months = Math.floor(days / 30);
-  const years = Math.floor(months / 12);
 
   if (seconds < 60) return "just now";
   if (minutes < 60) return `${minutes} minute${minutes !== 1 ? "s" : ""} ago`;
   if (hours < 24) return `${hours} hour${hours !== 1 ? "s" : ""} ago`;
   if (days < 30) return `${days} day${days !== 1 ? "s" : ""} ago`;
-  if (months < 12) return `${months} month${months !== 1 ? "s" : ""} ago`;
-  return `${years} year${years !== 1 ? "s" : ""} ago`;
+  return targetDate.toLocaleDateString();
 };
 
 const escapeCSV = (str) => `"${(str || "").replace(/"/g, '""')}"`;
@@ -58,13 +98,7 @@ const exportCSV = (data, timeZone) => {
   const rows = data.map((row) =>
     [
       escapeCSV(row.author),
-      escapeCSV(
-        row.type === "changelog"
-          ? row.field
-          : row.type === "comment"
-          ? "Comment"
-          : row.filename || ""
-      ),
+      escapeCSV(row.type === "changelog" ? capWords(row.field) : row.type === "comment" ? "Comment" : capWords(row.filename) || ""),
       escapeCSV(row.type === "changelog" ? row.from || "-" : "-"),
       escapeCSV(
         row.type === "changelog"
@@ -79,7 +113,6 @@ const exportCSV = (data, timeZone) => {
     ].join(",")
   );
   const csv = [headers.join(","), ...rows].join("\n");
-
   const blob = new Blob([csv], { type: "text/csv" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -88,557 +121,622 @@ const exportCSV = (data, timeZone) => {
   a.click();
 };
 
-const mergeUniqueActivities = (result) => {
-  const allActivities = [
-    ...(result.changelog || []),
-    ...(result.comments || []),
-    ...(result.attachments || []),
-  ];
-
-  const seen = new Set();
-  return allActivities.filter((item) => {
-    let key = `${item.type}-${item.date || item.created}`;
-    if (item.type === "changelog") key += `-${item.field || ""}-${item.from || ""}-${item.to || ""}`;
-    if (item.type === "attachment") key += `-${item.filename || ""}`;
-    if (item.type === "comment") key += `-${item.content || ""}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-};
-
-const matchesDateFilter = (item, dateFilter, fromDate, toDate) => {
-  const itemDate = new Date(item.date || item.created);
-  if (isNaN(itemDate)) return false;
-  const now = new Date();
-  switch (dateFilter) {
-    case "all":
-    case "":
-      return true;
-    case "just_now":
-      return (now - itemDate) / 1000 <= 60;
-    case "5_minutes":
-      return (now - itemDate) / 1000 / 60 <= 5;
-    case "2_hours":
-      return (now - itemDate) / 1000 / 60 / 60 <= 2;
-    case "3_days":
-      return (now - itemDate) / 1000 / 60 / 60 / 24 <= 3;
-    case "1_week":
-      return (now - itemDate) / 1000 / 60 / 60 / 24 <= 7;
-    case "1_month":
-      return (now - itemDate) / 1000 / 60 / 60 / 24 <= 30;
-    case "custom": {
-      if (!fromDate || !toDate) return false;
-      const from = new Date(fromDate);
-      const to = new Date(toDate);
-      from.setHours(0, 0, 0, 0);
-      to.setHours(23, 59, 59, 999);
-      return itemDate >= from && itemDate <= to;
-    }
-    default:
-      return true;
-  }
-};
+const currentDev = "devSahanaa";
 
 export default function App() {
-  const [data, setData] = useState([]); // FULL data fetched once
+  const [activeTab, setActiveTab] = useState(0);
+  const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
-
   const [filters, setFilters] = useState({
-    author: "",
-    field: "",
+    author: [],
+    field: [],
     from: "",
     to: "",
-    date: "all",
+    date: "",
   });
-
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
-
+  
+  const [customDateFilter, setCustomDateFilter] = useState("");
+   const [fromDate, setFromDate] = useState(null);
+  const [toDate, setToDate] = useState(null);
   const userTimeZone = useUserTimeZone();
+    // dropdown refs and open states
+  const authorRef = useRef(null);
+  const fieldRef = useRef(null);
+  const [authorMenuOpen, setAuthorMenuOpen] = useState(false);
+  const [fieldMenuOpen, setFieldMenuOpen] = useState(false);
 
-  // Fetch all data ONCE when component mounts or filters.date/fromDate/toDate changes (optional to refetch on date filter)
-  useEffect(() => {
-    const fetchData = async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        // Fetch ALL data once (no filter sent)
-        const result = await invoke(currentDev, {}); 
-        if (result && result.error) {
-          setError(result.error);
-          setData([]);
-          return;
-        }
-        const uniqueActivities = mergeUniqueActivities(result);
-        setData(uniqueActivities);
-      } catch (err) {
-        setError(err.message || "Unknown error");
-        setData([]);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchData();
-  }, []); // no dependency removes re-fetch on filter change!
+  const hasActiveFilters =
+    Object.values(filters).some((value) => (Array.isArray(value) ? value.length > 0 : value !== "")) || customDateFilter !== "";
 
-  const filterOptions = useMemo(() => ({
-  authors: Array.from(new Set(data.map(d => d.author))).map(a => ({ label: a, value: a })),
-  fields: Array.from(new Set(
-    data.map(d => d.type === 'changelog' ? d.field :
-                 d.type === 'comment' ? 'Comment' :
-                 d.type === 'attachment' ? d.filename : '')
-  )).map(f => ({ label: f, value: f })),
-  dates: [
-    { label: "All", value: "all" },
-    { label: "Just now", value: "just_now" },
-    { label: "Last 5 minutes", value: "5_minutes" },
-    { label: "Last 2 hours", value: "2_hours" },
-    { label: "Last 3 days", value: "3_days" },
-    { label: "Last 1 week", value: "1_week" },
-    { label: "Last 1 month", value: "1_month" },
-    { label: "Custom", value: "custom" },
-  ],
-}), [data]);
+  const filterOptions = useMemo(() => {
+    const authors = [...new Set(data.map((d) => d.author).filter(Boolean))]
+      .sort()
+      .map((a) => ({ label: a, value: a }));
+    const fieldsSet = new Set();
+    data.forEach((item) => {
+      if (item.type === "changelog" && item.field) fieldsSet.add(item.field);
+      else if (item.type === "comment") fieldsSet.add("Comment");
+      else if (item.type === "attachment" && item.filename) fieldsSet.add(item.filename);
+    });
+    const fields = [...fieldsSet].sort().map((f) => ({ label: capWords(f), value: f }));
+    const dates = [
+      { label: "Just now", value: "just_now" },
+      { label: "Last 5 minutes", value: "5_minutes" },
+      { label: "Last 2 hours", value: "2_hours" },
+      { label: "Last 3 days", value: "3_days" },
+      { label: "Last 1 week", value: "1_week" },
+      { label: "Last 1 month", value: "1_month" },
+      { label: "Custom", value: "custom" },
+    ];
+    return { authors, fields, dates };
+  }, [data]);
 
-  const filteredData = useMemo(() => {
-  return data.filter(item => {
-    
-    if (filters.author && !(item.author || "").toLowerCase().includes(filters.author.toLowerCase())) {
-      return false;
+const matchesDateFilter = (item) => {
+  const itemDate = new Date(item.date || item.created);
+  if (isNaN(itemDate)) return false;
+
+  const now = new Date();
+  const diffInMs = now - itemDate;
+
+  if (filters.date && filters.date !== "custom") {
+    switch (filters.date) {
+      case "just_now": return diffInMs < 60 * 1000;
+      case "5_minutes": return diffInMs < 5 * 60 * 1000;
+      case "2_hours": return diffInMs < 2 * 60 * 60 * 1000;
+      case "3_days": return diffInMs < 3 * 24 * 60 * 60 * 1000;
+      case "1_week": return diffInMs < 7 * 24 * 60 * 60 * 1000;
+      case "1_month": return diffInMs < 30 * 24 * 60 * 60 * 1000;
+      default: return true;
     }
+  } else if (filters.date === "custom") {
+    if (!fromDate || !toDate) return false;
+    const from = new Date(fromDate);
+    const to = new Date(toDate);
+    from.setHours(0, 0, 0, 0);
+    to.setHours(23, 59, 59, 999);
 
-    if (filters.field !== "") {
-      if (item.type === "changelog" && !(item.field || "").toLowerCase().includes(filters.field.toLowerCase())) {
-        return false;
-      } else if (item.type === "comment" && !"comment".includes(filters.field.toLowerCase())) {
-        return false;
-      } else if (item.type === "attachment" && !(item.filename || "").toLowerCase().includes(filters.field.toLowerCase())) {
-        return false;
-      }
-    }
-
-    if (filters.from && !(item.from || "").toLowerCase().includes(filters.from.toLowerCase())) {
-      return false;
-    }
-
-    if (filters.to !== "") {
-      if (item.type === "changelog" && !(item.to || "").toLowerCase().includes(filters.to.toLowerCase())) {
-        return false;
-      } else if (item.type === "attachment" && !`${Math.round(item.size / 1024)}kb`.toLowerCase().includes(filters.to.toLowerCase())) {
-        return false;
-      } else if (item.type === "comment" && !(item.content || "").toLowerCase().includes(filters.to.toLowerCase())) {
-        return false;
-      }
-    }
-
-    if (!matchesDateFilter(item, filters.date, fromDate, toDate)) {
-      return false;
-    }
-
-    return true;
-  });
-}, [data, filters, fromDate, toDate]);
-
-  const sortedData = useMemo(() => {
-    return [...filteredData].sort(
-      (a, b) => new Date(b.date || b.created) - new Date(a.date || a.created)
-    );
-  }, [filteredData]);
-
-  const paginatedData = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return sortedData.slice(start, start + pageSize);
-  }, [sortedData, currentPage, pageSize]);
-
-  const totalPages = Math.ceil(sortedData.length / pageSize);
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [pageSize, filteredData.length]);
-
-  const handleManualRefresh = async () => {
-  setLoading(true);
-  setError(null);
-  try {
-    const result = await invoke(currentDev, {}); 
-    if (result?.error) {
-      setError(result.error);
-      setData([]);
-      return;
-    }
-    setData(mergeUniqueActivities(result));
-  } catch (err) {
-    setError(err.message);
-    setData([]);
-  } finally {
-    setLoading(false);
+    return itemDate >= from && itemDate <= to;
   }
+  return true; // default allow
 };
 
-          
-useEffect(() => {
-    if (filters.date === "custom" && fromDate && toDate) {
-      setCurrentPage(1);
-    }
-  }, [filters.date, fromDate, toDate]);
+  const filteredData = useMemo(() => {
+    return data.filter((item) => {
+      if (filters.author.length && !filters.author.includes(item.author)) return false;
+      if (filters.field.length) {
+        if (item.type === "changelog" && !filters.field.includes(item.field)) return false;
+        if (item.type === "comment" && !filters.field.includes("Comment")) return false;
+        if (item.type === "attachment" && !filters.field.includes(item.filename)) return false;
+      }
+      if (filters.from && !(item.from || "").toLowerCase().includes(filters.from.toLowerCase())) return false;
+      if (filters.to !== "") {
+        if (item.type === "changelog" && !(item.to || "").toLowerCase().includes(filters.to.toLowerCase())) return false;
+        if (item.type === "attachment" && !`${Math.round(item.size / 1024)}kb`.toLowerCase().includes(filters.to.toLowerCase())) return false;
+        if (item.type === "comment" && !(item.content || "").toLowerCase().includes(filters.to.toLowerCase())) return false;
+      }
+      if (!matchesDateFilter(item, filters.date)) return false;
+      return true;
+    });
+  }, [data, filters, customDateFilter, userTimeZone]);
 
-  const updateFilter = (column, value) => {
-    setFilters((prev) => ({ ...prev, [column]: value }));
+  const sortedData = useMemo(() => [...filteredData].sort((a, b) => new Date(b.date || b.created) - new Date(a.date || a.created)), [filteredData]);
+
+  const paginatedData = useMemo(() => {
+    const startIndex = (currentPage - 1) * pageSize;
+    return sortedData.slice(startIndex, startIndex + pageSize);
+  }, [sortedData, currentPage, pageSize]);
+
+const totalPages = Math.max(1, Math.ceil(sortedData.length / pageSize));
+
+
+useEffect(() => {
+  const fetchData = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await invoke(currentDev, {
+        filter: "all",
+        filters,
+        customDateFilter,
+        fromDate,
+        toDate,
+      });
+
+      if (result?.error) {
+        setError(result.error);
+        setData([]);
+        return;
+      }
+
+      if (result && typeof result === "object") {
+        const allActivities = [
+          ...(result.changelog || []),
+          ...(result.comments || []),
+          ...(result.attachments || []),
+        ];
+
+        const seen = new Set();
+        const uniqueActivities = allActivities.filter((item) => {
+          let key = `${item.type}-${item.date || item.created}`;
+          if (item.type === "changelog")
+            key += `-${item.field || ""}-${item.from || ""}-${item.to || ""}`;
+          else if (item.type === "attachment")
+            key += `-${item.filename || ""}`;
+          else if (item.type === "comment")
+            key += `-${item.content || ""}`;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+
+        setData(uniqueActivities);
+      } else {
+        setData(result || []);
+      }
+    } catch (err) {
+      setError(err.message || "Unknown error");
+      setData([]);
+    } finally {
+      setLoading(false);
+    }
   };
+
+  fetchData();
+}, [filters, customDateFilter, fromDate, toDate, pageSize]); // ✅ Added dependencies
+useEffect(() => {
+  const handleClickOutside = (event) => {
+    if (
+      authorRef.current &&
+      !authorRef.current.contains(event.target)
+    ) {
+      setAuthorMenuOpen(false);
+    }
+    if (
+      fieldRef.current &&
+      !fieldRef.current.contains(event.target)
+    ) {
+      setFieldMenuOpen(false);
+    }
+  };
+
+  document.addEventListener("mousedown", handleClickOutside);
+  return () => {
+    document.removeEventListener("mousedown", handleClickOutside);
+  };
+}, []);
+
+  const handleManualRefresh = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await invoke(currentDev, { filter: "all" });
+      if (result?.error) {
+        setError(result.error);
+        setData([]);
+        return;
+      }
+      if (result && typeof result === "object") {
+        const allActivities = [...(result.changelog || []), ...(result.comments || []), ...(result.attachments || [])];
+        const seen = new Set();
+        const uniqueActivities = allActivities.filter((item) => {
+          let key = `${item.type}-${item.date || item.created}`;
+          if (item.type === "changelog") key += `-${item.field || ""}-${item.from || ""}-${item.to || ""}`;
+          else if (item.type === "attachment") key += `-${item.filename || ""}`;
+          else if (item.type === "comment") key += `-${item.content || ""}`;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+        setData(uniqueActivities);
+      } else {
+        setData(result || []);
+      }
+    } catch (err) {
+      setError(err.message || "Unknown error");
+      setData([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const updateFilter = (column, value) => setFilters((prev) => ({ ...prev, [column]: value }));
 
   const clearFilters = () => {
-    setFilters({
-      author: "",
-      field: "",
-      from: "",
-      to: "",
-      date: "all",
-    });
-    setFromDate("");
-    setToDate("");
+    setFilters({ author: [], field: [], from: "", to: "", date: "" });
+    setCustomDateFilter("");
   };
-  const hasActiveFilters =
-    !!(
-      filters.author ||
-      filters.field ||
-      filters.from ||
-      filters.to ||
-      filters.date !== "all" ||
-      fromDate ||
-      toDate
-    );
+
   if (error && error.includes("Access denied")) {
     return (
-      <div style={{ padding: "16px" }}>
+       <div style={{ padding: "16px", minWidth: 400 }}>
         <Banner appearance="error" icon="🔒">
           <strong>Access Restricted</strong>
           <p>{error}</p>
-          <p style={{ fontSize: "14px", marginTop: "8px" }}>
-            Please contact your site administrator to request access for this project.
-            Admin can manage project access in Jira Settings → Apps → Issue Change Log Settings.
-          </p>
+          <p style={{ fontSize: 14, marginTop: 8 }}>Contact your site admin to get access.</p>
         </Banner>
       </div>
     );
   }
 
-  const head = {
+  const rows = paginatedData.map((entry, index) => ({
+    key: `row-${currentPage}-${index}`,
     cells: [
       {
         key: "author",
         content: (
-          <div>
-            <strong>Author</strong>
-            <div style={{ marginTop: "4px" }}>
-              <Select
-                placeholder="Filter by author..."
-                options={filterOptions.authors}
-                value={filterOptions.authors.find(opt => opt.value === filters.author) || null}
-                onChange={(option) => updateFilter("author", option ? option.value : "")}
-                isClearable
-                isSearchable={true}
-                styles={{
-                  container: (provided) => ({ ...provided, minWidth: "150px" }),
-                  control: (provided) => ({ ...provided, minHeight: "32px" })
-                }}
-              />
-            </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <Avatar appearance="circle" size="small" src={entry.authorAvatarUrl || undefined} name={entry.author || "Unknown"} />
+            <span style={{ fontWeight: 500, color: blue }}>{entry.author || "-"}</span>
           </div>
         ),
-        isSortable: false,
-        width: 20
       },
       {
         key: "field",
         content: (
-          <div>
-            <strong>Field/Content</strong>
-            <div style={{ marginTop: "4px" }}>
-              <Select
-                placeholder="Filter by field..."
-                options={filterOptions.fields}
-                value={filterOptions.fields.find(opt => opt.value === filters.field) || null}
-                onChange={(option) => updateFilter("field", option ? option.value : "")}
-                isClearable
-                isSearchable={true}
-                styles={{
-                  container: (provided) => ({ ...provided, minWidth: "150px" }),
-                  control: (provided) => ({ ...provided, minHeight: "32px" })
-                }}
-              />
-            </div>
+          <div style={{ fontWeight: 500, color: "#263238" }}>
+            {entry.type === "changelog" && capWords(entry.field || "-")}
+            {entry.type === "comment" && "Comment"}
+            {entry.type === "attachment" && capWords(entry.filename || "")}
           </div>
         ),
-        isSortable: false,
-        width: 25
       },
       {
         key: "from",
-        content: (
-          <div>
-            <strong>From</strong>
-            <div style={{ marginTop: "4px" }}>
-              <TextField
-                placeholder="Filter from value..."
-                value={filters.from}
-                onChange={(e) => updateFilter("from", e.target.value)}
-                elemAfterInput={
-                  filters.from && (
-                    <Button
-                      appearance="subtle"
-                      spacing="compact"
-                      onClick={() => updateFilter("from", "")}
-                    >
-                      ✕
-                    </Button>
-                  )
-                }
-              />
-            </div>
-          </div>
-        ),
-        isSortable: false,
-        width: 15
+        content: entry.type === "changelog" ? entry.from || "-" : "-",
       },
       {
         key: "to",
-        content: (
-          <div>
-            <strong>To</strong>
-            <div style={{ marginTop: "4px" }}>
-              <TextField
-                placeholder="Filter to value..."
-                value={filters.to}
-                onChange={(e) => updateFilter("to", e.target.value)}
-                elemAfterInput={
-                  filters.to && (
-                    <Button
-                      appearance="subtle"
-                      spacing="compact"
-                      onClick={() => updateFilter("to", "")}
-                    >
-                      ✕
-                    </Button>
-                  )
-                }
-              />
-            </div>
-          </div>
-        ),
-        isSortable: false,
-        width: 15
-      },
-      {
-        key: "date",
-        content: (
-          <div>
-            <strong>Date</strong>
-            <div style={{ marginTop: "4px" }}>
-              <Select
-                placeholder="Filter by time..."
-                options={filterOptions.dates}
-                value={filterOptions.dates.find(opt => opt.value === filters.date) || null}
-                onChange={(option) => {
-                const val = option?.value || "";
-                updateFilter("date", val);
-                if (val !== "custom") {
-                setFromDate("");
-                setToDate("");
-                }
-                }}
-                isClearable
-                isSearchable={false}
-                styles={{
-                  container: (provided) => ({ ...provided, minWidth: "150px" }),
-                  control: (provided) => ({ ...provided, minHeight: "32px" })
-                }}
-              />
-            </div>
-
-            {filters.date === "custom" && (
-              <div style={{ display: "flex", gap: "16px", marginTop: "8px" }}>
-                <div>
-                  <strong>From Date</strong>
-                  <DatePicker
-                  value={fromDate || ""}
-                  onChange={(date) => {
-                    setFromDate(date || "");
-                  }}
-                  width="180px"
-                  isClearable
-                  />
-                </div>
-                <div>
-                  <strong>To Date</strong>
-                  <DatePicker
-                  value={toDate || ""}
-                  onChange={(date) => {
-                    setToDate(date || "");
-                  }}
-                  width="180px"
-                  isClearable
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-        ),
-        isSortable: false,
-        width: 20
-      }
-    ]
-  };
-
-  const rows = paginatedData.map((entry, index) => ({
-    key: `row-${index}`,
-    cells: [
-      { key: "author", content: entry.author || "-" },
-      {
-        key: "field",
-        content: (
-          <div>
-            {entry.type === "changelog" && (
-              <>
-                {entry.field === "status" && "🚦 "}
-                {entry.field === "priority" && "⚠️ "}
-                {entry.field === "assignee" && "👤 "}
-                {entry.field || "-"}
-              </>
-            )}
-            {entry.type === "comment" && <span>💬 Comment</span>}
-            {entry.type === "attachment" && entry.filename}
-          </div>
-        )
-      },
-      { key: "from", content: entry.type === "changelog" ? (entry.from || "-") : "-" },
-      {
-        key: "to",
-        content: entry.type === "changelog"
-          ? (entry.to || "-")
-          : entry.type === "attachment"
+        content:
+          entry.type === "changelog"
+            ? entry.to || "-"
+            : entry.type === "attachment"
             ? `${Math.round(entry.size / 1024)}KB`
             : entry.type === "comment"
-              ? <span title={entry.content}>{entry.content || "-"}</span>
-              : "-"
+            ? <ExpandableText>{entry.content || ""}</ExpandableText>
+            : "-",
       },
       {
         key: "date",
         content: (
           <div>
-            <div>{formatDate(entry.date || entry.created, userTimeZone)}</div>
-            <div style={{ fontSize: "12px", color: "#6b778c", marginTop: "2px" }}>
-              {getRelativeTime(entry.date || entry.created)}
-            </div>
+            <div style={{ fontWeight: 500, color: blue }}>{formatDate(entry.date || entry.created, userTimeZone)}</div>
+            <div style={{ fontSize: 12, color: "#6b778c", marginTop: 2 }}>{getRelativeTime(entry.date || entry.created)}</div>
           </div>
-        )
-      }
-    ]
+        ),
+      },
+    ],
   }));
 
-  if (loading) {
-    return (
-      <div style={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: "200px", flexDirection: "column" }}>
-        <Spinner size="large" />
-        <p style={{ marginTop: "16px", color: "#6b778c" }}>Loading change log...</p>
-      </div>
-    );
-  }
-
-  if (error && !error.includes("Access denied")) {
-    return (
-      <div style={{ padding: "16px" }}>
-        <Banner appearance="error">
-          <strong>Error loading data</strong>
-          <p>{error}</p>
-        </Banner>
-      </div>
-    );
-  }
-
-  return (
-    <div style={{ padding: "16px" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "8px" }}>
+  const renderActivitiesTab = () => (
+    
+    <div style={{ padding: 18, background: "#FAFAFA" ,minWidth: 400}}>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          marginBottom: 16,
+          flexWrap: "wrap",
+          gap: 8,
+        }}
+      >
         <div>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <h3 style={{ margin: 0, color: "#172b4d" }}>Issue Change Log</h3>
-            <Button appearance="primary" onClick={handleManualRefresh} isLoading={loading} spacing="compact" title="Refresh data">
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <h3 style={{ margin: 0, color: blue }}>Issue Change Log</h3>
+            <Button
+              appearance="primary"
+              onClick={handleManualRefresh}
+              isLoading={loading}
+              spacing="compact"
+              title="Refresh data"
+              style={{ backgroundColor: blue, border: "none" }}
+            >
               {loading ? "Refreshing..." : "Refresh"}
             </Button>
           </div>
-          <p style={{ margin: "4px 0 0 0", color: "#6b778c", fontSize: "14px" }}>
-            {sortedData.length} total {sortedData.length === 1 ? "activity" : "activities"}
+          <p style={{ margin: "4px 0 0 0", color: "#3385c6", fontSize: 14 }}>
+            {sortedData.length} {sortedData.length === 1 ? "activity" : "activities"}
             {hasActiveFilters && ` (${filteredData.length} filtered)`}
           </p>
         </div>
-
-        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           {hasActiveFilters && (
             <Button appearance="subtle" onClick={clearFilters}>
               Clear Filters
             </Button>
           )}
-          <Button appearance="primary" onClick={() => exportCSV(sortedData, userTimeZone)} isDisabled={sortedData.length === 0}>
+          <Button
+            appearance="primary"
+            onClick={() => exportCSV(sortedData, userTimeZone)}
+            isDisabled={sortedData.length === 0}
+            style={{ backgroundColor: blue, border: "none" }}
+          >
             Export CSV
           </Button>
         </div>
       </div>
 
-      <DynamicTable head={head} rows={rows} rowsPerPage={pageSize} defaultPage={1}
-        emptyView={
-          <div style={{ textAlign: "center", padding: "32px" }}>
-            <p style={{ fontSize: "16px", margin: "0 0 8px 0", color: "#6b778c" }}>
-              {hasActiveFilters ? "No activities match your current filters" : "No activities found"}
-            </p>
-            <p style={{ fontSize: "14px", margin: "0 0 16px 0", color: "#6b778c" }}>
-              {hasActiveFilters
-                ? "Try adjusting or clearing your filters to see more results."
-                : "There are no change log entries for this issue yet."
-              }
-            </p>
-            {hasActiveFilters && (
-              <Button appearance="link" onClick={clearFilters}>
-                Clear all filters
-              </Button>
-            )}
-          </div>
-        }
-      />
-
-      {totalPages > 1 && (
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "16px", flexWrap: "wrap", gap: "16px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <span style={{ fontSize: "14px", color: "#6b778c" }}>Items per page:</span>
-            <Select
-              value={{ label: pageSize.toString(), value: pageSize }}
-              options={[
-                { label: "10", value: 10 },
-                { label: "25", value: 25 },
-                { label: "50", value: 50 },
-                { label: "100", value: 100 }
-              ]}
-              onChange={(option) => {
-                setPageSize(option.value);
-                setCurrentPage(1);
-              }}
-              isSearchable={false}
-              styles={{ container: (provided) => ({ ...provided, minWidth: "80px" }) }}
-            />
-          </div>
-
-          <Pagination
-            pages={[...Array(totalPages)].map((_, i) => ({
-              href: `#page-${i + 1}`,
-              label: (i + 1).toString(),
-              'aria-label': `Page ${i + 1}`
-            }))}
-            selectedIndex={currentPage - 1}
-            onChange={(_, page) => setCurrentPage(page + 1)}
-          />
-        </div>
+<div
+  style={{
+    display: "flex",
+    flexWrap: "wrap",
+    gap: 90,
+    background: blueHighlight,
+    borderRadius: 6,
+    border: `1px solid ${border}`,
+    alignItems: "center",
+    padding: "12px 16px",
+    marginBottom: 12,
+  }}
+>
+  {/* AUTHOR */}
+<div style={{ order: 1, width: 200 }} ref={authorRef}>
+    <label style={{ fontSize: 13, color: blue, fontWeight: "bold" }}>Author</label>
+    <Select
+      inputId="author-filter"
+      placeholder="Select author(s)…"
+      options={filterOptions.authors}
+      value={filters.author.map(a => filterOptions.authors.find(o => o.value === a))}
+      onChange={(selectedOptions) =>
+        updateFilter("author", selectedOptions ? selectedOptions.map(o => o.value) : [])
+      }
+      isMulti
+      closeMenuOnSelect={false}
+      menuIsOpen={authorMenuOpen}
+      onMenuOpen={() => setAuthorMenuOpen(true)}
+      onMenuClose={() => setAuthorMenuOpen(false)}
+      hideSelectedOptions={false}
+      components={{
+        Option,
+        MultiValue: () => null,
+        ValueContainer: ({ getValue }) => {
+          const length = getValue().length;
+          return (
+            <div style={{ padding: "6px 8px" }}>
+              {length === 0
+                ? "Select author(s)…"
+                : `${length} author${length > 1 ? "s" : ""} selected`}
+            </div>
+          );
+        },
+      }}
+      isSearchable
+      maxMenuHeight={200}
+      styles={{
+        container: (base) => ({ ...base, maxWidth: 220, background: "white" }),
+      }}
+    />
+  </div>
+  {/* FIELD */}
+  <div style={{ order: 2, width: 200 }} ref={fieldRef}>
+    <label style={{ fontSize: 13, color: blue, fontWeight: "bold" }}>Field</label>
+    <Select
+      inputId="field-filter"
+      className="field-select"
+      placeholder="Select field(s)…"
+      options={filterOptions.fields}
+      value={filters.field.map((f) =>
+        filterOptions.fields.find((o) => o.value === f)
       )}
+      onChange={(selectedOptions) =>
+        updateFilter(
+          "field",
+          selectedOptions ? selectedOptions.map((o) => o.value) : []
+        )
+      }
+      isMulti
+      closeMenuOnSelect={false}
+      menuIsOpen={fieldMenuOpen}
+      onMenuOpen={() => setFieldMenuOpen(true)}
+      onMenuClose={() => setFieldMenuOpen(false)}
+      hideSelectedOptions={false}
+      components={{
+        Option,
+        MultiValue: () => null,
+        ValueContainer: ({ getValue }) => {
+          const length = getValue().length;
+          return (
+            <div style={{ padding: "6px 8px" }}>
+              {length === 0
+                ? "Select field(s)…"
+                : `${length} field${length > 1 ? "s" : ""} selected`}
+            </div>
+          );
+        },
+      }}
+      isSearchable
+      maxMenuHeight={200}
+      styles={{
+        container: (base) => ({ ...base, maxWidth: 220, background: "white" }),
+      }}
+    />
+    </div>
+{/* FROM */}
+  <div style={{ order: 3, width: 160 }}>
+    <label style={{ fontSize: 13, color: blue, fontWeight: "bold" }}>From</label>
+    <TextField
+      placeholder="Filter from value..."
+      value={filters.from}
+      onChange={(e) => updateFilter("from", e.target.value)}
+      elemAfterInput={
+        filters.from && (
+          <Button
+            appearance="subtle"
+            spacing="compact"
+            onClick={() => updateFilter("from", "")}
+          >
+            ✕
+          </Button>
+        )
+      }
+    />
+  </div>
+
+  {/* TO */}
+    <div style={{ order: 4, width: 160 }}>
+    <label style={{ fontSize: 13, color: blue, fontWeight: "bold" }}>To</label>
+    <TextField
+      placeholder="Filter to value..."
+      value={filters.to}
+      onChange={(e) => updateFilter("to", e.target.value)}
+      elemAfterInput={
+        filters.to && (
+          <Button
+            appearance="subtle"
+            spacing="compact"
+            onClick={() => updateFilter("to", "")}
+          >
+            ✕
+          </Button>
+        )
+      }
+    />
+  </div>
+      {/* DATE */}
+ <div style={{ order: 5, width: 120 }}>
+    <label style={{ fontSize: 13, color: blue, fontWeight: "bold" }}>Date</label>
+    <Select
+      options={filterOptions.dates}
+      placeholder="Select date"
+      value={
+        filters.date
+          ? filterOptions.dates.find((d) => d.value === filters.date)
+          : null
+      }
+      onChange={(selectedOption) =>
+        updateFilter("date", selectedOption ? selectedOption.value : "")
+      }
+      maxMenuHeight={200}
+      styles={{
+        container: (base) => ({ ...base, maxWidth: 120, background: "white" }),
+      }}
+      isClearable
+    />
+  </div>
+</div>
+{/* CUSTOM DATE PICKERS */}
+{filters.date === "custom" && (
+  <div style={{  order: 6,display: "flex", gap: 16, width: 336, marginLeft: 1080 }}>
+    <div style={{ width: 120 }}>
+  <strong>From Date</strong>
+  <DatePicker
+    value={fromDate || ""}
+    onChange={(date) => {
+      setFromDate(date || "");
+      setCurrentPage(1);
+    }}
+    placeholder="Select from date"
+    dateFormat="YYYY-MM-DD"
+    isClearable
+  />
+</div>
+    <div style={{ width: 120}}>
+      <strong>To Date</strong>
+      <DatePicker
+        value={toDate || ""}
+        onChange={(date) => {
+          setToDate(date || "");
+          setCurrentPage(1);
+        }}
+        placeholder="Select to date"
+        dateFormat="YYYY-MM-DD"
+        isClearable
+      />
+    </div>
+  </div>
+)}
+
+
+      <div style={tableStyle}>
+        <DynamicTable
+          head={{
+            cells: [
+              { key: "author", content: <strong style={{ color: blue }}>Author</strong>, isSortable: false, width: 20 },
+              { key: "field", content: <strong style={{ color: blue }}>Field/Content</strong>, isSortable: false, width: 25 },
+              { key: "from", content: <strong style={{ color: blue }}>From</strong>, isSortable: false, width: 15 },
+              { key: "to", content: <strong style={{ color: blue }}>To</strong>, isSortable: false, width: 15 },
+              { key: "date", content: <strong style={{ color: blue }}>Date</strong>, isSortable: false, width: 20 },
+            ],
+          }}
+          rows={rows}
+          rowsPerPage={pageSize}
+          isFixedSize
+          isLoading={loading}
+          emptyView={
+            <div style={{ textAlign: "center", padding: 32 }}>
+              <p style={{ fontSize: 16, color: "#6b778c" }}>{hasActiveFilters ? "No activities match your filters" : "No activities found"}</p>
+              <p style={{ fontSize: 14, color: "#6b778c" }}>{hasActiveFilters ? "Try adjusting or clearing filters." : "No change log entries for this issue yet."}</p>
+              {hasActiveFilters && (
+                <Button appearance="link" onClick={clearFilters} style={{ color: blue }}>
+                  Clear all filters
+                </Button>
+              )}
+            </div>
+          }
+        />
+      </div>
+
+      <div
+  style={{
+    margin: "20px 0 0 0",
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    background: blueHighlight,
+    borderRadius: 6,
+    padding: "10px 18px",
+  }}
+>
+  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+    <span style={{ fontSize: 14, color: blue, fontWeight: "bold" }}>Items per page:</span>
+    <Select
+  options={[
+    { label: "10", value: 10 },
+    { label: "25", value: 25 },
+    { label: "50", value: 50 },
+    { label: "100", value: 100 },
+  ]}
+  placeholder=""
+  value={{ label: String(pageSize), value: pageSize }}
+  onChange={(val) => {
+    // Reset page and ensure valid index when changing size
+    const newSize = val?.value || 10;
+    setPageSize(newSize);
+    setCurrentPage(1);
+  }}
+  maxMenuHeight={200}
+  styles={{ container: (base) => ({ ...base, maxWidth: 80, background: "white" }) }}
+/>
+  </div>
+
+  {totalPages > 1 && (
+<Pagination
+  pages={Array.from({ length: totalPages }, (_, i) => `${i + 1}`)}
+  selectedIndex={currentPage - 1}
+  onChange={(_, page) => {
+    setCurrentPage(Number(page));
+  }}
+/>
+  )}
+</div>
+    </div>
+  );
+  return (
+    <div style={{ fontFamily: "Inter,Segoe UI,sans-serif" }}>
+      <Tabs selected={activeTab} onChange={setActiveTab} id="tabs">
+        <TabList>
+          <Tab>📊 Dashboard</Tab>
+          <Tab>📋 Activities</Tab>
+        </TabList>
+        <TabPanel>
+            <Dashboard />
+        </TabPanel>
+        <TabPanel>{renderActivitiesTab()}</TabPanel>
+      </Tabs>
     </div>
   );
 }
+

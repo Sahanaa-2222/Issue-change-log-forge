@@ -9,8 +9,12 @@
     "eslint-plugin-react-hooks": "^4.6.0"
   },
   "dependencies": {
+    "@atlaskit/avatar": "^25.4.1",
     "@atlaskit/button": "^17.2.1",
+    "@atlaskit/checkbox": "^17.1.18",
     "@atlaskit/datetime-picker": "^16.0.0",
+    "@atlaskit/select": "^21.3.3",
+    "@atlaskit/tabs": "^18.2.3",
     "@forge/api": "^6.1.1",
     "@forge/resolver": "^1.7.0"
   }
