@@ -15,7 +15,11 @@
     "@atlaskit/datetime-picker": "^16.0.0",
     "@atlaskit/select": "^21.3.3",
     "@atlaskit/tabs": "^18.2.3",
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.1",
     "@forge/api": "^6.1.1",
-    "@forge/resolver": "^1.7.0"
+    "@forge/resolver": "^1.7.0",
+    "@mui/material": "^7.3.4",
+    "@mui/x-charts": "^8.14.1"
   }
 }

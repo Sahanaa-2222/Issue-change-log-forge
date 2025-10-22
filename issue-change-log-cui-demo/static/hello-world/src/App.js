@@ -11,6 +11,8 @@ import Tabs, { Tab, TabList, TabPanel } from "@atlaskit/tabs";
 import { DatePicker } from "@atlaskit/datetime-picker";
 import Select, { components } from "@atlaskit/select";
 import { Checkbox } from "@atlaskit/checkbox";
+import ActivityTable from './ActivityTable';  // your existing table component
+import ActivityGraph from './ActivityGraph';
 
 import "@atlaskit/css-reset";
 import Dashboard from "./Dashboard";
@@ -137,6 +139,7 @@ export default function App() {
     to: "",
     date: "",
   });
+  const [showGraph, setShowGraph] = React.useState(false);
   
   const [customDateFilter, setCustomDateFilter] = useState("");
    const [fromDate, setFromDate] = useState(null);
@@ -409,334 +412,389 @@ useEffect(() => {
       },
     ],
   }));
+  const RenderActivitiesTab = () => {
+  return (
+    <div style={{ padding: 18, background: "#FAFAFA", minWidth: 400 }}>
+      {/* Toggle Graph/Table */}
+      <Button
+        onClick={() => setShowGraph((prev) => !prev)}
+        appearance="primary"
+        spacing="compact"
+        style={{ marginBottom: 16 }}
+      >
+        {showGraph ? "Show Table" : "Show Graph"}
+      </Button>
 
-  const renderActivitiesTab = () => (
-    
-    <div style={{ padding: 18, background: "#FAFAFA" ,minWidth: 400}}>
+      {/* Conditional View */}
+      {showGraph ? (
+        <ActivityGraph data={filteredData} selectedFields={filters.field} />
+      ) : (
+        <div style={tableStyle}>
+          <DynamicTable
+            head={{
+              cells: [
+                { key: "author", content: <strong style={{ color: blue }}>Author</strong>, isSortable: false, width: 20 },
+                { key: "field", content: <strong style={{ color: blue }}>Field/Content</strong>, isSortable: false, width: 25 },
+                { key: "from", content: <strong style={{ color: blue }}>From</strong>, isSortable: false, width: 15 },
+                { key: "to", content: <strong style={{ color: blue }}>To</strong>, isSortable: false, width: 15 },
+                { key: "date", content: <strong style={{ color: blue }}>Date</strong>, isSortable: false, width: 20 },
+              ],
+            }}
+            rows={rows}
+            rowsPerPage={pageSize}
+            isFixedSize
+            isLoading={loading}
+            emptyView={
+              <div style={{ textAlign: "center", padding: 32 }}>
+                <p style={{ fontSize: 16, color: "#6b778c" }}>
+                  {hasActiveFilters ? "No activities match your filters" : "No activities found"}
+                </p>
+                <p style={{ fontSize: 14, color: "#6b778c" }}>
+                  {hasActiveFilters ? "Try adjusting or clearing filters." : "No change log entries for this issue yet."}
+                </p>
+                {hasActiveFilters && (
+                  <Button appearance="link" onClick={clearFilters} style={{ color: blue }}>
+                    Clear all filters
+                  </Button>
+                )}
+              </div>
+            }
+          />
+        </div>
+      )}
+
+      {/* Header and Controls */}
       <div
         style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: 16,
-          flexWrap: "wrap",
-          gap: 8,
+          padding: 18,
+          background: "#FAFAFA",
+          minWidth: 400,
         }}
       >
-        <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <h3 style={{ margin: 0, color: blue }}>Issue Change Log</h3>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            marginBottom: 16,
+            flexWrap: "wrap",
+            gap: 8,
+          }}
+        >
+          <div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <h3 style={{ margin: 0, color: blue }}>Issue Change Log</h3>
+              <Button
+                appearance="primary"
+                onClick={handleManualRefresh}
+                isLoading={loading}
+                spacing="compact"
+                title="Refresh data"
+                style={{ backgroundColor: blue, border: "none" }}
+              >
+                {loading ? "Refreshing..." : "Refresh"}
+              </Button>
+            </div>
+            <p style={{ margin: "4px 0 0 0", color: "#3385c6", fontSize: 14 }}>
+              {sortedData.length} {sortedData.length === 1 ? "activity" : "activities"}
+              {hasActiveFilters && ` (${filteredData.length} filtered)`}
+            </p>
+          </div>
+
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            {hasActiveFilters && (
+              <Button appearance="subtle" onClick={clearFilters}>
+                Clear Filters
+              </Button>
+            )}
             <Button
               appearance="primary"
-              onClick={handleManualRefresh}
-              isLoading={loading}
-              spacing="compact"
-              title="Refresh data"
+              onClick={() => exportCSV(sortedData, userTimeZone)}
+              isDisabled={sortedData.length === 0}
               style={{ backgroundColor: blue, border: "none" }}
             >
-              {loading ? "Refreshing..." : "Refresh"}
+              Export CSV
             </Button>
           </div>
-          <p style={{ margin: "4px 0 0 0", color: "#3385c6", fontSize: 14 }}>
-            {sortedData.length} {sortedData.length === 1 ? "activity" : "activities"}
-            {hasActiveFilters && ` (${filteredData.length} filtered)`}
-          </p>
         </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          {hasActiveFilters && (
-            <Button appearance="subtle" onClick={clearFilters}>
-              Clear Filters
-            </Button>
-          )}
-          <Button
-            appearance="primary"
-            onClick={() => exportCSV(sortedData, userTimeZone)}
-            isDisabled={sortedData.length === 0}
-            style={{ backgroundColor: blue, border: "none" }}
-          >
-            Export CSV
-          </Button>
-        </div>
-      </div>
 
-<div
-  style={{
-    display: "flex",
-    flexWrap: "wrap",
-    gap: 90,
-    background: blueHighlight,
-    borderRadius: 6,
-    border: `1px solid ${border}`,
-    alignItems: "center",
-    padding: "12px 16px",
-    marginBottom: 12,
-  }}
->
-  {/* AUTHOR */}
-<div style={{ order: 1, width: 200 }} ref={authorRef}>
-    <label style={{ fontSize: 13, color: blue, fontWeight: "bold" }}>Author</label>
-    <Select
-      inputId="author-filter"
-      placeholder="Select author(s)…"
-      options={filterOptions.authors}
-      value={filters.author.map(a => filterOptions.authors.find(o => o.value === a))}
-      onChange={(selectedOptions) =>
-        updateFilter("author", selectedOptions ? selectedOptions.map(o => o.value) : [])
-      }
-      isMulti
-      closeMenuOnSelect={false}
-      menuIsOpen={authorMenuOpen}
-      onMenuOpen={() => setAuthorMenuOpen(true)}
-      onMenuClose={() => setAuthorMenuOpen(false)}
-      hideSelectedOptions={false}
-      components={{
-        Option,
-        MultiValue: () => null,
-        ValueContainer: ({ getValue }) => {
-          const length = getValue().length;
-          return (
-            <div style={{ padding: "6px 8px" }}>
-              {length === 0
-                ? "Select author(s)…"
-                : `${length} author${length > 1 ? "s" : ""} selected`}
-            </div>
-          );
-        },
-      }}
-      isSearchable
-      maxMenuHeight={200}
-      styles={{
-        container: (base) => ({ ...base, maxWidth: 220, background: "white" }),
-      }}
-    />
-  </div>
-  {/* FIELD */}
-  <div style={{ order: 2, width: 200 }} ref={fieldRef}>
-    <label style={{ fontSize: 13, color: blue, fontWeight: "bold" }}>Field</label>
-    <Select
-      inputId="field-filter"
-      className="field-select"
-      placeholder="Select field(s)…"
-      options={filterOptions.fields}
-      value={filters.field.map((f) =>
-        filterOptions.fields.find((o) => o.value === f)
-      )}
-      onChange={(selectedOptions) =>
-        updateFilter(
-          "field",
-          selectedOptions ? selectedOptions.map((o) => o.value) : []
-        )
-      }
-      isMulti
-      closeMenuOnSelect={false}
-      menuIsOpen={fieldMenuOpen}
-      onMenuOpen={() => setFieldMenuOpen(true)}
-      onMenuClose={() => setFieldMenuOpen(false)}
-      hideSelectedOptions={false}
-      components={{
-        Option,
-        MultiValue: () => null,
-        ValueContainer: ({ getValue }) => {
-          const length = getValue().length;
-          return (
-            <div style={{ padding: "6px 8px" }}>
-              {length === 0
-                ? "Select field(s)…"
-                : `${length} field${length > 1 ? "s" : ""} selected`}
-            </div>
-          );
-        },
-      }}
-      isSearchable
-      maxMenuHeight={200}
-      styles={{
-        container: (base) => ({ ...base, maxWidth: 220, background: "white" }),
-      }}
-    />
-    </div>
-{/* FROM */}
-  <div style={{ order: 3, width: 160 }}>
-    <label style={{ fontSize: 13, color: blue, fontWeight: "bold" }}>From</label>
-    <TextField
-      placeholder="Filter from value..."
-      value={filters.from}
-      onChange={(e) => updateFilter("from", e.target.value)}
-      elemAfterInput={
-        filters.from && (
-          <Button
-            appearance="subtle"
-            spacing="compact"
-            onClick={() => updateFilter("from", "")}
-          >
-            ✕
-          </Button>
-        )
-      }
-    />
-  </div>
-
-  {/* TO */}
-    <div style={{ order: 4, width: 160 }}>
-    <label style={{ fontSize: 13, color: blue, fontWeight: "bold" }}>To</label>
-    <TextField
-      placeholder="Filter to value..."
-      value={filters.to}
-      onChange={(e) => updateFilter("to", e.target.value)}
-      elemAfterInput={
-        filters.to && (
-          <Button
-            appearance="subtle"
-            spacing="compact"
-            onClick={() => updateFilter("to", "")}
-          >
-            ✕
-          </Button>
-        )
-      }
-    />
-  </div>
-      {/* DATE */}
- <div style={{ order: 5, width: 120 }}>
-    <label style={{ fontSize: 13, color: blue, fontWeight: "bold" }}>Date</label>
-    <Select
-      options={filterOptions.dates}
-      placeholder="Select date"
-      value={
-        filters.date
-          ? filterOptions.dates.find((d) => d.value === filters.date)
-          : null
-      }
-      onChange={(selectedOption) =>
-        updateFilter("date", selectedOption ? selectedOption.value : "")
-      }
-      maxMenuHeight={200}
-      styles={{
-        container: (base) => ({ ...base, maxWidth: 120, background: "white" }),
-      }}
-      isClearable
-    />
-  </div>
-</div>
-{/* CUSTOM DATE PICKERS */}
-{filters.date === "custom" && (
-  <div style={{  order: 6,display: "flex", gap: 16, width: 336, marginLeft: 1080 }}>
-    <div style={{ width: 120 }}>
-  <strong>From Date</strong>
-  <DatePicker
-    value={fromDate || ""}
-    onChange={(date) => {
-      setFromDate(date || "");
-      setCurrentPage(1);
-    }}
-    placeholder="Select from date"
-    dateFormat="YYYY-MM-DD"
-    isClearable
-  />
-</div>
-    <div style={{ width: 120}}>
-      <strong>To Date</strong>
-      <DatePicker
-        value={toDate || ""}
-        onChange={(date) => {
-          setToDate(date || "");
-          setCurrentPage(1);
-        }}
-        placeholder="Select to date"
-        dateFormat="YYYY-MM-DD"
-        isClearable
-      />
-    </div>
-  </div>
-)}
-
-
-      <div style={tableStyle}>
-        <DynamicTable
-          head={{
-            cells: [
-              { key: "author", content: <strong style={{ color: blue }}>Author</strong>, isSortable: false, width: 20 },
-              { key: "field", content: <strong style={{ color: blue }}>Field/Content</strong>, isSortable: false, width: 25 },
-              { key: "from", content: <strong style={{ color: blue }}>From</strong>, isSortable: false, width: 15 },
-              { key: "to", content: <strong style={{ color: blue }}>To</strong>, isSortable: false, width: 15 },
-              { key: "date", content: <strong style={{ color: blue }}>Date</strong>, isSortable: false, width: 20 },
-            ],
+        {/* Filter Bar */}
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 90,
+            background: blueHighlight,
+            borderRadius: 6,
+            border: `1px solid ${border}`,
+            alignItems: "center",
+            padding: "12px 16px",
+            marginBottom: 12,
           }}
-          rows={rows}
-          rowsPerPage={pageSize}
-          isFixedSize
-          isLoading={loading}
-          emptyView={
-            <div style={{ textAlign: "center", padding: 32 }}>
-              <p style={{ fontSize: 16, color: "#6b778c" }}>{hasActiveFilters ? "No activities match your filters" : "No activities found"}</p>
-              <p style={{ fontSize: 14, color: "#6b778c" }}>{hasActiveFilters ? "Try adjusting or clearing filters." : "No change log entries for this issue yet."}</p>
-              {hasActiveFilters && (
-                <Button appearance="link" onClick={clearFilters} style={{ color: blue }}>
-                  Clear all filters
-                </Button>
-              )}
+        >
+          {/* Author Filter */}
+          <div style={{ width: 200 }} ref={authorRef}>
+            <label style={{ fontSize: 13, color: blue, fontWeight: "bold" }}>Author</label>
+            <Select
+              inputId="author-filter"
+              placeholder="Select author(s)…"
+              options={filterOptions.authors}
+              value={filters.author.map((a) => filterOptions.authors.find((o) => o.value === a))}
+              onChange={(selectedOptions) =>
+                updateFilter("author", selectedOptions ? selectedOptions.map((o) => o.value) : [])
+              }
+              isMulti
+              closeMenuOnSelect={false}
+              menuIsOpen={authorMenuOpen}
+              onMenuOpen={() => setAuthorMenuOpen(true)}
+              onMenuClose={() => setAuthorMenuOpen(false)}
+              hideSelectedOptions={false}
+              components={{
+                Option,
+                MultiValue: () => null,
+                ValueContainer: ({ getValue }) => {
+                  const length = getValue().length;
+                  return (
+                    <div style={{ padding: "6px 8px" }}>
+                      {length === 0
+                        ? "Select author(s)…"
+                        : `${length} author${length > 1 ? "s" : ""} selected`}
+                    </div>
+                  );
+                },
+              }}
+              isSearchable
+              maxMenuHeight={200}
+              styles={{
+                container: (base) => ({ ...base, maxWidth: 220, background: "white" }),
+              }}
+            />
+          </div>
+
+          {/* Field Filter */}
+          <div style={{ width: 200 }} ref={fieldRef}>
+            <label style={{ fontSize: 13, color: blue, fontWeight: "bold" }}>Field</label>
+            <Select
+              inputId="field-filter"
+              placeholder="Select field(s)…"
+              options={filterOptions.fields}
+              value={filters.field.map((f) => filterOptions.fields.find((o) => o.value === f))}
+              onChange={(selectedOptions) =>
+                updateFilter("field", selectedOptions ? selectedOptions.map((o) => o.value) : [])
+              }
+              isMulti
+              closeMenuOnSelect={false}
+              menuIsOpen={fieldMenuOpen}
+              onMenuOpen={() => setFieldMenuOpen(true)}
+              onMenuClose={() => setFieldMenuOpen(false)}
+              hideSelectedOptions={false}
+              components={{
+                Option,
+                MultiValue: () => null,
+                ValueContainer: ({ getValue }) => {
+                  const length = getValue().length;
+                  return (
+                    <div style={{ padding: "6px 8px" }}>
+                      {length === 0
+                        ? "Select field(s)…"
+                        : `${length} field${length > 1 ? "s" : ""} selected`}
+                    </div>
+                  );
+                },
+              }}
+              isSearchable
+              maxMenuHeight={200}
+              styles={{
+                container: (base) => ({ ...base, maxWidth: 220, background: "white" }),
+              }}
+            />
+          </div>
+
+          {/* From Filter */}
+          <div style={{ width: 160 }}>
+            <label style={{ fontSize: 13, color: blue, fontWeight: "bold" }}>From</label>
+            <TextField
+              placeholder="Filter from value..."
+              value={filters.from}
+              onChange={(e) => updateFilter("from", e.target.value)}
+              elemAfterInput={
+                filters.from && (
+                  <Button appearance="subtle" spacing="compact" onClick={() => updateFilter("from", "")}>
+                    ✕
+                  </Button>
+                )
+              }
+            />
+          </div>
+
+          {/* To Filter */}
+          <div style={{ width: 160 }}>
+            <label style={{ fontSize: 13, color: blue, fontWeight: "bold" }}>To</label>
+            <TextField
+              placeholder="Filter to value..."
+              value={filters.to}
+              onChange={(e) => updateFilter("to", e.target.value)}
+              elemAfterInput={
+                filters.to && (
+                  <Button appearance="subtle" spacing="compact" onClick={() => updateFilter("to", "")}>
+                    ✕
+                  </Button>
+                )
+              }
+            />
+          </div>
+
+          {/* Date Filter */}
+          <div style={{ width: 120 }}>
+            <label style={{ fontSize: 13, color: blue, fontWeight: "bold" }}>Date</label>
+            <Select
+              options={filterOptions.dates}
+              placeholder="Select date"
+              value={
+                filters.date ? filterOptions.dates.find((d) => d.value === filters.date) : null
+              }
+              onChange={(selectedOption) =>
+                updateFilter("date", selectedOption ? selectedOption.value : "")
+              }
+              isClearable
+              maxMenuHeight={200}
+              styles={{
+                container: (base) => ({ ...base, maxWidth: 120, background: "white" }),
+              }}
+            />
+          </div>
+        </div>
+
+        {/* Custom Date Pickers */}
+        {filters.date === "custom" && (
+          <div style={{ display: "flex", gap: 16, width: 336, marginLeft: 1080 }}>
+            <div style={{ width: 120 }}>
+              <strong>From Date</strong>
+              <DatePicker
+                value={fromDate || ""}
+                onChange={(date) => {
+                  setFromDate(date || "");
+                  setCurrentPage(1);
+                }}
+                placeholder="Select from date"
+                dateFormat="YYYY-MM-DD"
+                isClearable
+              />
             </div>
-          }
-        />
+            <div style={{ width: 120 }}>
+              <strong>To Date</strong>
+              <DatePicker
+                value={toDate || ""}
+                onChange={(date) => {
+                  setToDate(date || "");
+                  setCurrentPage(1);
+                }}
+                placeholder="Select to date"
+                dateFormat="YYYY-MM-DD"
+                isClearable
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Table */}
+        <div style={tableStyle}>
+          <DynamicTable
+            head={{
+              cells: [
+                { key: "author", content: <strong style={{ color: blue }}>Author</strong>, isSortable: false, width: 20 },
+                { key: "field", content: <strong style={{ color: blue }}>Field/Content</strong>, isSortable: false, width: 25 },
+                { key: "from", content: <strong style={{ color: blue }}>From</strong>, isSortable: false, width: 15 },
+                { key: "to", content: <strong style={{ color: blue }}>To</strong>, isSortable: false, width: 15 },
+                { key: "date", content: <strong style={{ color: blue }}>Date</strong>, isSortable: false, width: 20 },
+              ],
+            }}
+            rows={rows}
+            rowsPerPage={pageSize}
+            isFixedSize
+            isLoading={loading}
+            emptyView={
+              <div style={{ textAlign: "center", padding: 32 }}>
+                <p style={{ fontSize: 16, color: "#6b778c" }}>
+                  {hasActiveFilters ? "No activities match your filters" : "No activities found"}
+                </p>
+                <p style={{ fontSize: 14, color: "#6b778c" }}>
+                  {hasActiveFilters
+                    ? "Try adjusting or clearing filters."
+                    : "No change log entries for this issue yet."}
+                </p>
+                {hasActiveFilters && (
+                  <Button appearance="link" onClick={clearFilters} style={{ color: blue }}>
+                    Clear all filters
+                  </Button>
+                )}
+              </div>
+            }
+          />
+        </div>
+
+        {/* Pagination */}
+        <div
+          style={{
+            marginTop: 20,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            background: blueHighlight,
+            borderRadius: 6,
+            padding: "10px 18px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <span style={{ fontSize: 14, color: blue, fontWeight: "bold" }}>Items per page:</span>
+            <Select
+              options={[
+                { label: "10", value: 10 },
+                { label: "25", value: 25 },
+                { label: "50", value: 50 },
+                { label: "100", value: 100 },
+              ]}
+              value={{ label: String(pageSize), value: pageSize }}
+              onChange={(val) => {
+                const newSize = val?.value || 10;
+                setPageSize(newSize);
+                setCurrentPage(1);
+              }}
+              maxMenuHeight={200}
+              styles={{
+                container: (base) => ({ ...base, maxWidth: 80, background: "white" }),
+              }}
+            />
+          </div>
+
+          {totalPages > 1 && (
+            <Pagination
+              pages={Array.from({ length: totalPages }, (_, i) => `${i + 1}`)}
+              selectedIndex={currentPage - 1}
+              onChange={(_, page) => setCurrentPage(Number(page))}
+            />
+          )}
+        </div>
       </div>
-
-      <div
-  style={{
-    margin: "20px 0 0 0",
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    background: blueHighlight,
-    borderRadius: 6,
-    padding: "10px 18px",
-  }}
->
-  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-    <span style={{ fontSize: 14, color: blue, fontWeight: "bold" }}>Items per page:</span>
-    <Select
-  options={[
-    { label: "10", value: 10 },
-    { label: "25", value: 25 },
-    { label: "50", value: 50 },
-    { label: "100", value: 100 },
-  ]}
-  placeholder=""
-  value={{ label: String(pageSize), value: pageSize }}
-  onChange={(val) => {
-    // Reset page and ensure valid index when changing size
-    const newSize = val?.value || 10;
-    setPageSize(newSize);
-    setCurrentPage(1);
-  }}
-  maxMenuHeight={200}
-  styles={{ container: (base) => ({ ...base, maxWidth: 80, background: "white" }) }}
-/>
-  </div>
-
-  {totalPages > 1 && (
-<Pagination
-  pages={Array.from({ length: totalPages }, (_, i) => `${i + 1}`)}
-  selectedIndex={currentPage - 1}
-  onChange={(_, page) => {
-    setCurrentPage(Number(page));
-  }}
-/>
-  )}
-</div>
     </div>
   );
-  return (
+};
+return (
     <div style={{ fontFamily: "Inter,Segoe UI,sans-serif" }}>
       <Tabs selected={activeTab} onChange={setActiveTab} id="tabs">
         <TabList>
           <Tab>📊 Dashboard</Tab>
           <Tab>📋 Activities</Tab>
         </TabList>
+
         <TabPanel>
-            <Dashboard />
+          <Dashboard />
         </TabPanel>
-        <TabPanel>{renderActivitiesTab()}</TabPanel>
+
+        <TabPanel>
+          <RenderActivitiesTab />
+        </TabPanel>
       </Tabs>
     </div>
   );
 }
-
